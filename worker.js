@@ -1,203 +1,476 @@
 export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
+    async fetch(request, env) {
+        const url = new URL(request.url);
 
-    function page(title, body) {
-      return new Response(`<!DOCTYPE html>
+        // =====================================================
+        // LIST NOTES
+        // =====================================================
+
+        if (
+            url.pathname === "/api/list" &&
+            request.method === "GET"
+        ) {
+            const list = await env.VAULT_NOTES.list();
+
+            const notes = list.keys
+                .map(k => k.name)
+                .sort((a, b) =>
+                    a.localeCompare(b)
+                );
+
+            return Response.json(notes);
+        }
+
+        // =====================================================
+        // LOAD NOTE
+        // =====================================================
+
+        if (
+            url.pathname === "/api/note" &&
+            request.method === "GET"
+        ) {
+            const title =
+                url.searchParams.get("id");
+
+            if (!title) {
+                return new Response(
+                    "Missing note id",
+                    { status: 400 }
+                );
+            }
+
+            const content =
+                await env.VAULT_NOTES.get(title);
+
+            return Response.json({
+                title,
+                content: content ?? ""
+            });
+        }
+
+        // =====================================================
+        // SAVE NOTE
+        // =====================================================
+
+        if (
+            url.pathname === "/api/save" &&
+            request.method === "POST"
+        ) {
+            const body =
+                await request.json();
+
+            const title =
+                String(body.title || "")
+                    .trim();
+
+            const content =
+                String(body.content || "");
+
+            if (!title) {
+                return new Response(
+                    "Missing title",
+                    { status: 400 }
+                );
+            }
+
+            await env.VAULT_NOTES.put(
+                title,
+                content
+            );
+
+            return Response.json({
+                success: true
+            });
+        }
+
+        // =====================================================
+        // DELETE NOTE
+        // =====================================================
+
+        if (
+            url.pathname === "/api/delete" &&
+            request.method === "POST"
+        ) {
+            const body =
+                await request.json();
+
+            const title =
+                String(body.title || "");
+
+            if (!title) {
+                return new Response(
+                    "Missing title",
+                    { status: 400 }
+                );
+            }
+
+            await env.VAULT_NOTES.delete(
+                title
+            );
+
+            return Response.json({
+                success: true
+            });
+        }
+
+        // =====================================================
+        // MAIN UI
+        // =====================================================
+
+        if (
+            url.pathname === "/" &&
+            request.method === "GET"
+        ) {
+
+            return new Response(
+                html(),
+                {
+                    headers: {
+                        "content-type":
+                            "text/html; charset=utf-8"
+                    }
+                }
+            );
+        }
+
+        return new Response(
+            "Not found",
+            { status: 404 }
+        );
+    }
+};
+
+function html() {
+    return `
+<!DOCTYPE html>
 <html>
 <head>
-  <meta charset="utf-8"/>
-  <title>${title}</title>
-  <style>
-    body {
-      font-family: monospace, sans-serif;
-      background: #111;
-      color: #eee;
-      margin: 2em;
-    }
-    h1, h2 { color: #0f0; }
-    a { color: #0ff; text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    .container {
-      border: 2px solid #0f0;
-      padding: 1em;
-      margin-bottom: 1em;
-      background: #000;
-    }
-    textarea, input {
-      width: 100%;
-      background: #111;
-      color: #eee;
-      border: 1px solid #555;
-      padding: 0.5em;
-      font-family: monospace;
-    }
-    button {
-      background: #0f0;
-      border: none;
-      padding: 0.5em 1em;
-      font-weight: bold;
-      cursor: pointer;
-      margin-top: 0.5em;
-    }
-    button:hover {
-      background: #0c0;
-    }
-    pre {
-      white-space: pre-wrap;
-      background: #111;
-      border: 1px solid #333;
-      padding: 1em;
-      overflow-x: auto;
-    }
-    .progress {
-      width: 100%;
-      background: #222;
-      border: 1px solid #0f0;
-      height: 20px;
-      margin-top: 1em;
-      position: relative;
-    }
-    .bar {
-      background: #0f0;
-      width: 0%;
-      height: 100%;
-      transition: width 0.3s;
-    }
-  </style>
+    <meta charset="utf-8">
+    <title>Vault</title>
+    <link rel="stylesheet" href="https://unpkg.com/98.css" />
+
+    <style>
+        html,
+        body {
+            margin: 0;
+            height: 100%;
+            overflow: hidden;
+        }
+        body {
+            background: teal;
+        }
+        .app {
+            display: flex;
+            height: 100vh;
+            padding: 4px;
+            gap: 4px;
+            box-sizing: border-box;
+        }
+        .sidebar {
+            width: 360px;
+
+            display: flex;
+            flex-direction: column;
+        }
+        .sidebar-body {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+
+            flex: 1;
+            min-height: 0;
+        }
+        .notes-panel {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+        .note-item {
+            cursor: pointer;
+            padding: 2px 4px;
+        }
+        .note-item:hover {
+            background: navy;
+            color: white;
+        }
+        .note-item.selected {
+            background: navy;
+            color: white;
+        }
+        .editor-window {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+        }
+        .editor-body {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            height: 100%;
+        }
+        .editor {
+            flex: 1;
+        }
+        textarea {
+            resize: none;
+            width: 100%;
+            height: 100%;
+            box-sizing: border-box;
+        }
+        .toolbar {
+            display: flex;
+            gap: 6px;
+        }
+        .search-box {
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .status-bar {
+            margin-top: auto;
+        }
+    </style>
 </head>
+
 <body>
-  <h1>${title}</h1>
-  ${body}
-</body>
-</html>`, { headers: { "content-type": "text/html; charset=utf-8" } });
-    }
+    <div class="app">
 
-    function progressPage(message, key, mode) {
-      // mode = "create" or "delete"
-      return page("Processing...", `
-        <div class="container">
-          <h2>${message}</h2>
-          <div class="progress"><div class="bar" id="bar"></div></div>
+        <div class="window sidebar">
+            <div class="title-bar">
+                <div class="title-bar-text">
+                    Vault Explorer
+                </div>
+            </div>
+
+            <div class="window-body sidebar-body">
+                <button id="newBtn">
+                    New Note
+                </button>
+
+                <input id="search" class="search-box" placeholder="Search...">
+                <div class="sunken-panel notes-panel" id="notesList">
+                </div>
+
+                <div class="status-bar">
+                    <p class="status-bar-field" id="noteCount">
+                        Notes: 0
+                    </p>
+                </div>
+            </div>
         </div>
-        <script>
-          let i = 0;
-          let bar = document.getElementById("bar");
-          let interval = setInterval(() => {
-            i = Math.min(i + 2, 100);
-            bar.style.width = i + "%";
-          }, 300);
 
-          async function check() {
-            try {
-              const res = await fetch("/check?key=${encodeURIComponent(key)}&mode=${mode}");
-              const data = await res.json();
-              if (data.ready) {
-                clearInterval(interval);
-                window.location.href = "/";
+        <div class="window editor-window">
+            <div class="title-bar">
+                <div class="title-bar-text" id="titleBar">
+                    Note Editor
+                </div>
+            </div>
+
+            <div class="window-body editor-body">
+                <input id="titleInput" placeholder="Title">
+                <div class="editor">
+                    <textarea id="contentInput" placeholder="Write something..."></textarea>
+                </div>
+
+                <div class="toolbar">
+                    <button id="saveBtn">
+                        Save
+                    </button>
+                    <button id="deleteBtn">
+                        Delete
+                    </button>
+                </div>
+
+                <div class="status-bar">
+                    <p class="status-bar-field" id="status">
+                        Ready
+                    </p>
+                    <p class="status-bar-field" id="currentNote">
+                        No note selected
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let notes = [];
+        let currentNote = null;
+        let dirty = false;
+        const notesList = document.getElementById("notesList");
+        const searchInput = document.getElementById("search");
+        const titleInput = document.getElementById("titleInput");
+        const contentInput = document.getElementById("contentInput");
+
+        function setDirty(value) {
+            dirty = value;
+
+            document.getElementById(
+                "status"
+            ).textContent =
+                dirty
+                    ? "Unsaved changes"
+                    : "Saved";
+        }
+
+        async function refreshNotes() {
+            notes = await fetch("/api/list").then(r => r.json());
+            renderNotes();
+        }
+
+        function renderNotes() {
+            const filter = searchInput.value.toLowerCase();
+            let html = "";
+
+            for (const note of notes) {
+                if (!note.toLowerCase().includes(filter)) {
+                    continue;
+                }
+
+                html +=
+                    '<div class="note-item ' +
+                    (currentNote === note
+                        ? 'selected'
+                        : '') +
+                    '" onclick="openNote(' +
+                    JSON.stringify(note)
+                        .replace(/"/g, '&quot;') +
+                    ')">' +
+                    note +
+                    '</div>';
+            }
+
+            notesList.innerHTML = html;
+
+            document.getElementById("noteCount").textContent = "Notes: " + notes.length;
+        }
+
+        async function openNote(title) {
+            const note =
+                await fetch(
+                    "/api/note?id=" +
+                    encodeURIComponent(title)
+                )
+                    .then(r => r.json());
+
+            currentNote = note.title;
+            titleInput.value = note.title;
+            contentInput.value = note.content;
+
+            document.getElementById("currentNote").textContent = note.title;
+
+            setDirty(false);
+            renderNotes();
+        }
+
+        searchInput.addEventListener("input", renderNotes);
+        titleInput.addEventListener("input", () => setDirty(true));
+        contentInput.addEventListener("input", () => setDirty(true));
+        document.getElementById("newBtn" ).onclick = () => {
+            currentNote = null;
+            titleInput.value = "";
+            contentInput.value = "";
+            document.getElementById("titleBar").textContent = "New Note";
+
+            setDirty(false);
+            renderNotes();
+        };
+
+        document.getElementById(
+            "saveBtn"
+        ).onclick = async () => {
+
+            const title =
+                titleInput.value.trim();
+
+            if (!title) {
+                alert(
+                    "Title required"
+                );
                 return;
-              }
-            } catch(e) {}
-            setTimeout(check, 2000);
-          }
+            }
 
-          check();
-        </script>
-      `);
-    }
+            await fetch(
+                "/api/save",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type":
+                            "application/json"
+                    },
+                    body: JSON.stringify({
+                        title,
+                        content:
+                            contentInput.value
+                    })
+                }
+            );
 
-    // ------------------------------
-    // List records
-    // ------------------------------
-    if (url.pathname === "/" && request.method === "GET") {
-      const list = await env.VAULT_NOTES.list();
-      const items = list.keys.map(k => `
-        <li>
-          <a href="/record/${encodeURIComponent(k.name)}">${k.name}</a> 
-          [<a href="/delete/${encodeURIComponent(k.name)}" style="color:red;">delete</a>]
-        </li>`);
-      return page("Vault", `
-        <div class="container">
-          <h2>New Record</h2>
-          <form method="POST" action="/new">
-            <input name="title" placeholder="Title" required /><br/><br/>
-            <textarea name="content" placeholder="Write your text..." rows="10"></textarea><br/>
-            <button type="submit">Save Record</button>
-          </form>
-        </div>
-        <div class="container">
-          <h2>All Records</h2>
-          <ul>${items.join("") || "<i>No records yet.</i>"}</ul>
-        </div>
-      `);
-    }
+            currentNote =
+                title;
 
-    // ------------------------------
-    // Create record
-    // ------------------------------
-    if (url.pathname === "/new" && request.method === "POST") {
-      const form = await request.formData();
-      const title = form.get("title");
-      const content = form.get("content");
-      if (!title) return new Response("Missing title", { status: 400 });
-      await env.VAULT_NOTES.put(title, content || "");
-      return progressPage("Saving record...", title, "create");
-    }
+            await refreshNotes();
 
-    // ------------------------------
-    // View record
-    // ------------------------------
-    if (url.pathname.startsWith("/record/") && request.method === "GET") {
-      const key = decodeURIComponent(url.pathname.replace("/record/", ""));
-      const content = await env.VAULT_NOTES.get(key);
-      if (content) {
-        return page(`Record: ${key}`, `
-          <div class="container">
-            <h2>${key}</h2>
-            <pre>${content.replace(/[<>&]/g, c => (
-              c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&amp;"
-            ))}</pre>
-            <p>
-              <a href="/">← Back</a> | 
-              <a href="/delete/${encodeURIComponent(key)}" style="color:red;">Delete</a>
-            </p>
-          </div>
-        `);
-      }
-      return new Response("Record not found", { status: 404 });
-    }
+            setDirty(false);
 
-    // ------------------------------
-    // Delete record
-    // ------------------------------
-    if (url.pathname.startsWith("/delete/") && request.method === "GET") {
-      const key = decodeURIComponent(url.pathname.replace("/delete/", ""));
-      await env.VAULT_NOTES.delete(key);
-      return progressPage("Deleting record...", key, "delete");
-    }
+            document.getElementById(
+                "currentNote"
+            ).textContent =
+                title;
+        };
 
-    // ------------------------------
-    // Polling endpoint
-    // ------------------------------
-    if (url.pathname === "/check" && request.method === "GET") {
-      const key = url.searchParams.get("key");
-      const mode = url.searchParams.get("mode"); // "create" or "delete"
-      let exists = false;
-      if (key) {
-        const value = await env.VAULT_NOTES.get(key);
-        exists = !!value;
-      }
-      let ready = false;
-      if (mode === "create") ready = exists;
-      if (mode === "delete") ready = !exists;
-      return new Response(JSON.stringify({ ready }), {
-        headers: { "content-type": "application/json" }
-      });
-    }
+        document.getElementById(
+            "deleteBtn"
+        ).onclick = async () => {
 
-    // ------------------------------
-    // Fallback
-    // ------------------------------
-    return new Response("Not found", { status: 404 });
-  }
-}
+            if (!currentNote) {
+                return;
+            }
+
+            if (
+                !confirm(
+                    'Delete "' +
+                    currentNote +
+                    '"?'
+                )
+            ) {
+                return;
+            }
+
+            await fetch(
+                "/api/delete",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type":
+                            "application/json"
+                    },
+                    body: JSON.stringify({
+                        title:
+                            currentNote
+                    })
+                }
+            );
+
+            currentNote = null;
+
+            titleInput.value = "";
+
+            contentInput.value = "";
+
+            document.getElementById(
+                "titleBar"
+            ).textContent =
+                "No Note Selected";
+
+            await refreshNotes();
+        };
+
+        refreshNotes();
+
+    </script>
+
+</body>
+
+</html>
+`}
